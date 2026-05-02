@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日本版せどりリサーチアプリ</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+
+</head>
+
+<body class="bg-gray-100 p-4">
+
+<h1 class="text-xl font-bold mb-4">📚 日本版せどりリサーチアプリ</h1>
+
+<!-- ISBN -->
+
+<div class="bg-white p-4 rounded-xl shadow mb-4">
+  <input id="isbn" placeholder="ISBN入力" class="w-full border p-2 rounded mb-2">
+
+  <button onclick="startCamera()" class="w-full bg-blue-500 text-white p-2 rounded mb-2">
+    📷 カメラでISBNを読む
+  </button>
+
+  <button onclick="getBook()" class="w-full bg-green-500 text-white p-2 rounded">
+    📖 書籍情報取得
+  </button>
+
+<video id="video" autoplay playsinline class="w-full mt-2 rounded hidden"></video>
+
+  <p id="status" class="text-sm text-gray-500 mt-2"></p>
+</div>
+
+<!-- 書籍情報 -->
+
+<div class="bg-white p-4 rounded-xl shadow mb-4">
+  <p id="result" class="whitespace-pre-line text-sm"></p>
+
+  <button onclick="openBookget()" class="w-full bg-purple-500 text-white p-2 rounded mt-2">
+    Bookget
+  </button>
+
+  <button onclick="openKaitoriSearch()" class="w-full bg-orange-500 text-white p-2 rounded mt-2">
+    買取比較
+  </button>
+
+  <button onclick="openValueBooks()" class="w-full bg-emerald-600 text-white p-2 rounded mt-2">
+    バリューブックス
+  </button>
+
+  <button onclick="openMercari()" class="w-full bg-pink-500 text-white p-2 rounded mt-2">
+    メルカリ
+  </button>
+
+  <button onclick="addFavorite()" class="w-full bg-yellow-500 text-white p-2 rounded mt-2">
+    ⭐ お気に入り登録
+  </button>
+</div>
+
+<!-- 利益 -->
+
+<div class="bg-white p-4 rounded-xl shadow mb-4">
+  <input id="buy" placeholder="仕入れ値" class="w-full border p-2 rounded mb-2">
+  <input id="sell" placeholder="売値" class="w-full border p-2 rounded mb-2">
+  <input id="ship" placeholder="送料" class="w-full border p-2 rounded mb-2">
+
+  <button onclick="calc()" class="w-full bg-indigo-500 text-white p-2 rounded">
+    利益計算
+  </button>
+
+  <p id="profit" class="mt-2 font-bold"></p>
+
+  <button onclick="saveHistory()" class="w-full bg-gray-700 text-white p-2 rounded mt-2">
+    履歴保存
+  </button>
+</div>
+
+<!-- 履歴 -->
+
+<div class="bg-white p-4 rounded-xl shadow mb-4">
+  <h2 class="font-bold mb-2">履歴</h2>
+  <div id="history"></div>
+</div>
+
+<!-- お気に入り -->
+
+<div class="bg-white p-4 rounded-xl shadow">
+  <h2 class="font-bold mb-2">お気に入り</h2>
+  <div id="favoriteList"></div>
+</div>
+
+<script>
+
+let stream;
+let currentTitle="";
+let currentAuthor="";
+
+// ISBN判定
+function cleanIsbn(value){
+  const code = String(value || "").replace(/[^0-9Xx]/g, "");
+  if (/^(978|979)[0-9]{10}$/.test(code)) return code;
+  return "";
+}
+
+// カメラ
+function startCamera(){
+  navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})
+  .then(s=>{
+    stream=s;
+    const video=document.getElementById("video");
+    video.srcObject=s;
+    video.classList.remove("hidden");
+    scan();
+  });
+}
+
+// スキャン
+async function scan(){
+  if(!("BarcodeDetector" in window)){
+    document.getElementById("status").innerText="非対応";
+    return;
+  }
+
+  const detector=new BarcodeDetector();
+
+  const timer=setInterval(async ()=>{
+    const barcodes=await detector.detect(document.getElementById("video"));
+
+    if(barcodes.length>0){
+      const found = barcodes.map(b=>cleanIsbn(b.rawValue)).find(c=>c);
+
+      if(!found){
+        document.getElementById("status").innerText="ISBN以外を検出";
+        return;
+      }
+
+      document.getElementById("isbn").value=found;
+      stream.getTracks().forEach(t=>t.stop());
+      clearInterval(timer);
+
+      getBook();
+    }
+  },800);
+}
+
+// 書籍
+async function getBook(){
+  const isbn=document.getElementById("isbn").value;
+
+  const res=await fetch("https://api.openbd.jp/v1/get?isbn="+isbn);
+  const data=await res.json();
+
+  if(!data[0]){
+    document.getElementById("result").innerText="見つかりません";
+    return;
+  }
+
+  const b=data[0].summary;
+  currentTitle=b.title;
+  currentAuthor=b.author;
+
+  document.getElementById("result").innerText=
+    b.title+"\\n"+b.author+"\\n"+b.publisher;
+}
+
+// 各サイト
+function openBookget(){
+  const k=document.getElementById("isbn").value||currentTitle;
+  window.open("https://bookget.net/search?q="+encodeURIComponent(k));
+}
+
+function openKaitoriSearch(){
+  const k=document.getElementById("isbn").value;
+  window.open("https://hikakutyou.com/single_search.html?keyword="+encodeURIComponent(k));
+}
+
+function openValueBooks(){
+  const k=document.getElementById("isbn").value;
+  window.open("https://www.valuebooks.jp/search?keyword="+encodeURIComponent(k));
+}
+
+function openMercari(){
+  const k=currentTitle+" "+currentAuthor;
+  window.open("https://jp.mercari.com/search?keyword="+encodeURIComponent(k));
+}
+
+// 利益
+function calc(){
+  const buy=Number(document.getElementById("buy").value);
+  const sell=Number(document.getElementById("sell").value);
+  const ship=Number(document.getElementById("ship").value);
+
+  const fee=sell*0.1;
+  const profit=sell-fee-ship-buy;
+
+  document.getElementById("profit").innerText="利益："+profit+"円";
+}
+
+// 履歴
+function saveHistory(){
+  const list=JSON.parse(localStorage.getItem("history")||"[]");
+
+  list.unshift({
+    title:currentTitle,
+    profit:document.getElementById("profit").innerText
+  });
+
+  localStorage.setItem("history",JSON.stringify(list));
+  renderHistory();
+}
+
+function renderHistory(){
+  const list=JSON.parse(localStorage.getItem("history")||"[]");
+
+  document.getElementById("history").innerHTML=list.map(b=>
+    "<div class='border-b py-1'>"+b.title+" / "+b.profit+"</div>"
+  ).join("");
+}
+
+// お気に入り
+function addFavorite(){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+
+  list.unshift({
+    title:currentTitle,
+    author:currentAuthor,
+    isbn:document.getElementById("isbn").value
+  });
+
+  localStorage.setItem("favorites",JSON.stringify(list));
+  renderFavorites();
+}
+
+function renderFavorites(){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+
+  document.getElementById("favoriteList").innerHTML=list.map((b,i)=>
+    "<div class='border-b py-2'>"+
+    "<b>"+b.title+"</b><br>"+b.author+
+    "<div class='grid grid-cols-2 gap-2 mt-2'>"+
+    "<button class='bg-purple-500 text-white p-1 rounded' onclick='openFavoriteBookget("+i+")'>Bookget</button>"+
+    "<button class='bg-orange-500 text-white p-1 rounded' onclick='openFavoriteKaitori("+i+")'>買取比較</button>"+
+    "<button class='bg-emerald-600 text-white p-1 rounded' onclick='openFavoriteValueBooks("+i+")'>バリューブックス</button>"+
+    "<button class='bg-pink-500 text-white p-1 rounded' onclick='openFavoriteMercari("+i+")'>メルカリ</button>"+
+    "</div>"+
+    "<button class='w-full text-red-500 mt-2' onclick='deleteFavorite("+i+")'>削除</button>"+
+    "</div>"
+  ).join("");
+}
+
+// お気に入りリンク
+function openFavoriteBookget(i){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+  window.open("https://bookget.net/search?q="+encodeURIComponent(list[i].isbn));
+}
+
+function openFavoriteKaitori(i){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+  window.open("https://hikakutyou.com/single_search.html?keyword="+encodeURIComponent(list[i].isbn));
+}
+
+function openFavoriteValueBooks(i){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+  window.open("https://www.valuebooks.jp/search?keyword="+encodeURIComponent(list[i].isbn));
+}
+
+function openFavoriteMercari(i){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+  const k=list[i].title+" "+list[i].author;
+  window.open("https://jp.mercari.com/search?keyword="+encodeURIComponent(k));
+}
+
+// 削除
+function deleteFavorite(i){
+  const list=JSON.parse(localStorage.getItem("favorites")||"[]");
+  list.splice(i,1);
+  localStorage.setItem("favorites",JSON.stringify(list));
+  renderFavorites();
+}
+
+// 初期
+renderHistory();
+renderFavorites();
+
+</script>
+
+</body>
+</html>
